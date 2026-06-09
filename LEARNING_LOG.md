@@ -29,3 +29,57 @@ This file records what was learned, what changed, and what should be reviewed la
 Add initial learning documentation
 ```
 
+## 2026-06-09 - Stage 1 Completed
+
+### What Happened
+
+- Created `backend/app/main.py`.
+- Created `backend/requirements.txt`.
+- Implemented only `GET /health`.
+- The route returns exactly `{"status": "ok"}`.
+- Used only FastAPI and uvicorn for backend dependencies.
+- Updated `PROGRESS.md` and `PARITY_CHECK.md`.
+
+### What Was Learned
+
+- A FastAPI app is the central API object that routes attach to.
+- A route connects an HTTP method and URL path to a Python function.
+- uvicorn runs the FastAPI app locally.
+- Returning a Python dictionary from a FastAPI route becomes a JSON response.
+
+### What Was Intentionally Not Built
+
+- Chat
+- Frontend
+- Database
+- Authentication
+- Model providers
+- Streaming
+
+### Commands For Manual Verification
+
+```powershell
+cd C:\OpenWebui\minopenwebui
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend\requirements.txt
+python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8081
+```
+
+In a second PowerShell window:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8081/health
+```
+
+### Expected Output
+
+```json
+{"status":"ok"}
+```
+
+### Suggested Commit Message
+
+```text
+Add minimal FastAPI health endpoint
+```
