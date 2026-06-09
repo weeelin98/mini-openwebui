@@ -11,9 +11,10 @@ This file compares the mini learning version with official Open WebUI. The goal 
 
 | Area | Official Open WebUI | Mini Version Target | Mini Status | Notes |
 | --- | --- | --- | --- | --- |
-| Project structure | Full production monorepo with frontend, backend, integrations, and tooling. | Small two-part project: SvelteKit frontend and FastAPI backend. | Started | `backend/app/main.py` and `backend/requirements.txt` now exist. |
-| Frontend framework | Svelte/SvelteKit-based UI. | SvelteKit learning frontend. | Not started | Match the broad framework, not every component. |
+| Project structure | Full production monorepo with frontend, backend, integrations, and tooling. | Small two-part project: SvelteKit frontend and FastAPI backend. | Started | Backend and frontend directories now exist. |
+| Frontend framework | Svelte/SvelteKit-based UI. | SvelteKit learning frontend. | Started | Stage 2 implements only one SvelteKit home page. |
 | Backend framework | Python backend with many routes, services, and integrations. | FastAPI learning backend. | Started | Stage 1 implements only `GET /health`. |
+| Frontend/backend connection | Official frontend calls many backend APIs. | Frontend calls one health endpoint. | Started | Stage 3 connects the home page to `GET /health`. |
 | Chat UI | Rich chat interface with history, models, files, settings, and advanced interactions. | Minimal chat interface with messages, input, and send action. | Not started | Add complexity only after basics are clear. |
 | Chat API | Production API supporting model providers, streaming, auth, and persistence. | Simple chat endpoint returning mock or provider-backed responses. | Not started | Define a small contract first. |
 | Streaming | Supports streaming model responses. | Minimal streaming demo after basic chat works. | Not started | Learn server-sent events or fetch streaming carefully. |
@@ -43,6 +44,51 @@ Intentionally omitted in this stage:
 - Authentication
 - Model providers
 - Streaming
+
+## Stage 2 Parity Note
+
+Decision: `Implement`
+
+The official Open WebUI frontend is a full Svelte/SvelteKit application with routing, chat views, settings, authentication-aware UI, and many components. The mini version currently implements only one SvelteKit home page:
+
+```text
+Mini Open WebUI
+Stage 2 frontend is running
+```
+
+Intentionally omitted in this stage:
+
+- Backend calls
+- Chat
+- Tailwind
+- Authentication
+- Database
+- Model/provider UI
+
+## Stage 3 Parity Note
+
+Decision: `Implement`
+
+The official Open WebUI frontend communicates with many backend routes for chat, models, auth-aware state, settings, and more. The mini version currently makes only one browser request:
+
+```text
+GET http://localhost:8081/health
+```
+
+The backend still returns:
+
+```json
+{"status":"ok"}
+```
+
+Intentionally omitted in this stage:
+
+- Chat
+- Database
+- Authentication
+- Model/provider calls
+- Streaming
+- Frontend routing beyond the home page
 
 ## Parity Review Method
 
