@@ -15,8 +15,8 @@ This file compares the mini learning version with official Open WebUI. The goal 
 | Frontend framework | Svelte/SvelteKit-based UI. | SvelteKit learning frontend. | Started | Stage 2 implements only one SvelteKit home page. |
 | Backend framework | Python backend with many routes, services, and integrations. | FastAPI learning backend. | Started | Stage 1 implements only `GET /health`. |
 | Frontend/backend connection | Official frontend calls many backend APIs. | Frontend calls one health endpoint. | Started | Stage 3 connects the home page to `GET /health`. |
-| Chat UI | Rich chat interface with history, models, files, settings, and advanced interactions. | Minimal chat interface with messages, input, and send action. | Not started | Add complexity only after basics are clear. |
-| Chat API | Production API supporting model providers, streaming, auth, and persistence. | Simple chat endpoint returning mock or provider-backed responses. | Not started | Define a small contract first. |
+| Chat UI | Rich chat interface with history, models, files, settings, and advanced interactions. | Minimal chat interface with messages, input, and send action. | Started | Stage 4 adds in-memory fake chat. |
+| Chat API | Production API supporting model providers, streaming, auth, and persistence. | Simple chat endpoint returning one provider-backed response. | Started | Stage 5 calls an OpenAI-compatible chat completions endpoint. |
 | Streaming | Supports streaming model responses. | Minimal streaming demo after basic chat works. | Not started | Learn server-sent events or fetch streaming carefully. |
 | Authentication | Full user/session/auth support. | Initially omitted. | Intentionally omitted | Add only as a later learning stage if needed. |
 | Persistence | Stores users, chats, settings, files, and more. | Initially no database, then simple chat persistence later. | Not started | Avoid persistence until request flow is understood. |
@@ -89,6 +89,56 @@ Intentionally omitted in this stage:
 - Model/provider calls
 - Streaming
 - Frontend routing beyond the home page
+
+## Stage 4 Parity Note
+
+Decision: `Implement`
+
+The official Open WebUI chat flow talks to real model providers, supports richer message state, can stream responses, and integrates with persistence and user/session behavior. The mini version currently implements only fake echo chat:
+
+```text
+POST /api/chat
+Request:  {"message":"hello"}
+Response: {"reply":"Echo: hello"}
+```
+
+Intentionally omitted in this stage:
+
+- Real model integration
+- Database persistence
+- Authentication
+- Streaming
+- Chat sessions
+- Model selection
+
+## Stage 5 Parity Note
+
+Decision: `Implement`
+
+The official Open WebUI supports configurable providers, model lists, auth-aware settings, persistence, streaming, and richer chat state. The mini version now keeps a single backend endpoint and sends one non-streaming chat completion request:
+
+```text
+POST /api/chat
+-> POST {OPENAI_API_BASE_URL}/chat/completions
+-> {"reply":"..."}
+```
+
+Configuration is limited to:
+
+```text
+OPENAI_API_BASE_URL
+OPENAI_API_KEY
+OPENAI_MODEL
+```
+
+Intentionally omitted in this stage:
+
+- Streaming
+- Database persistence
+- Authentication
+- Multiple provider configuration
+- Model listing
+- Conversation persistence
 
 ## Parity Review Method
 

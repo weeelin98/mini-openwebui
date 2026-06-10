@@ -236,3 +236,186 @@ Backend status: {backendStatus}
 ```text
 Connect frontend to backend health endpoint
 ```
+
+## 2026-06-09 - Stage 4 Completed
+
+### What Happened
+
+- Added `POST /api/chat` to the FastAPI backend.
+- Accepted request body `{"message": string}`.
+- Returned response body `{"reply": "Echo: <message>"}`.
+- Added simple validation for empty messages.
+- Updated CORS to allow `POST`.
+- Added in-memory message history to the frontend.
+- Added a text input and Send button.
+- Sent chat messages from the frontend to the backend.
+- Displayed the user message and assistant echo reply.
+- Updated `PROGRESS.md` and `PARITY_CHECK.md`.
+
+### What Was Learned
+
+- `GET` reads data, while `POST` sends data for processing.
+- A request body carries JSON from the frontend to the backend.
+- A response body carries JSON from the backend back to the frontend.
+- Frontend state controls the message history shown on the page.
+- Fake chat is useful because it proves the chat flow before adding a real model.
+
+### What Was Intentionally Not Built
+
+- Real model integration
+- Database persistence
+- Authentication
+- Streaming
+- Chat sessions
+- Model selection
+
+### Commands For Manual Verification
+
+Backend PowerShell window:
+
+```powershell
+cd C:\OpenWebui\minopenwebui
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend\requirements.txt
+python -m uvicorn app.main:app --app-dir backend --host localhost --port 8081
+```
+
+Frontend PowerShell window:
+
+```powershell
+cd C:\OpenWebui\minopenwebui\frontend
+npm.cmd install
+npm.cmd run dev
+```
+
+Then open:
+
+```text
+http://localhost:5174
+```
+
+### Expected Output
+
+Typing `hello` and clicking Send should show:
+
+```text
+You: hello
+Assistant: Echo: hello
+```
+
+Backend-only check:
+
+```powershell
+Invoke-RestMethod `
+  -Method Post `
+  -Uri http://localhost:8081/api/chat `
+  -ContentType application/json `
+  -Body '{"message":"hello"}'
+```
+
+Expected backend-only response:
+
+```json
+{"reply":"Echo: hello"}
+```
+
+### Actual Verification
+
+```text
+npm.cmd run build
+{"reply": "Echo: hello"}
+POST_ALLOWED=True
+HTTPException:400:Message is required
+```
+
+### Suggested Commit Message
+
+```text
+Add fake chat endpoint and UI
+```
+
+## 2026-06-10 - Stage 5 Completed
+
+### What Happened
+
+- Kept `POST /api/chat`.
+- Replaced fake echo replies with a real OpenAI-compatible chat completion request.
+- Read `OPENAI_API_BASE_URL`, `OPENAI_API_KEY`, and `OPENAI_MODEL`.
+- Avoided hard-coded secrets.
+- Used Python standard-library HTTP utilities instead of adding a client dependency.
+- Returned `{"reply": "..."}` to the frontend.
+- Kept the same basic frontend chat UI.
+- Preserved frontend sending and error states.
+- Updated `PROGRESS.md` and `PARITY_CHECK.md`.
+
+### What Was Learned
+
+- An OpenAI-compatible API follows the same basic chat completions request and response shape.
+- The API base URL controls which provider endpoint the backend calls.
+- The API key is a secret credential and should not be committed to source code.
+- The model name tells the provider which model should answer.
+- Environment variables keep secrets and deployment-specific settings outside the code.
+
+### What Was Intentionally Not Built
+
+- Streaming
+- Database persistence
+- Authentication
+- Multiple provider support
+- Model listing
+- Conversation persistence
+
+### Commands For Manual Verification
+
+Backend PowerShell window:
+
+```powershell
+cd C:\OpenWebui\minopenwebui
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend\requirements.txt
+$env:OPENAI_API_BASE_URL = "https://api.openai.com/v1"
+$env:OPENAI_API_KEY = "YOUR_API_KEY_HERE"
+$env:OPENAI_MODEL = "YOUR_MODEL_NAME"
+python -m uvicorn app.main:app --app-dir backend --host localhost --port 8081
+```
+
+Frontend PowerShell window:
+
+```powershell
+cd C:\OpenWebui\minopenwebui\frontend
+npm.cmd install
+npm.cmd run dev
+```
+
+Then open:
+
+```text
+http://localhost:5174
+```
+
+### Expected Output
+
+- Your message appears immediately.
+- The UI shows `Sending...` and `Waiting for assistant...`.
+- The assistant reply appears after the configured provider responds.
+- Missing env vars appear as a clear chat error.
+
+### Actual Verification
+
+```text
+npm.cmd run build
+MissingEnv=500:Missing environment variables: OPENAI_API_BASE_URL, OPENAI_API_KEY, OPENAI_MODEL
+{"reply": "Mock provider reply"}
+ProviderUrl=https://example.test/v1/chat/completions
+ProviderModel=fake-model
+ProviderMessage=hello
+Timeout=60
+```
+
+### Suggested Commit Message
+
+```text
+Call OpenAI-compatible chat completions
+```
