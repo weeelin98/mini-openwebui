@@ -913,3 +913,72 @@ PromptHasQuestion=True
 ```text
 Add simple keyword RAG
 ```
+
+## 2026-06-11 - Stage 12 Teaching Review Completed
+
+### What Happened
+
+- Reviewed the mini project as a learning project.
+- Did not add features.
+- Did not modify backend or frontend application code.
+- Re-read `LEARNING_RULES.md`.
+- Reviewed the current backend, frontend, dependencies, architecture notes, learning log, and parity notes.
+- Added a Stage 12 teaching code review to `ARCHITECTURE_NOTES.md`.
+- Updated `PARITY_CHECK.md` with a Stage 12 parity review.
+
+### What Was Learned
+
+- The project now has the core shape of a simplified Open WebUI: auth, conversations, model settings, chat, streaming, and simple RAG.
+- The biggest learning value so far is that the full chat product flow is visible end to end.
+- The biggest maintainability issue is that the backend is now one large file with many logical modules inside it.
+- The frontend has the same pattern: one page is easy to study, but it now contains many independent UI responsibilities.
+- The next best learning step is refactoring existing behavior, not adding more product features.
+
+### Architecture Review Summary
+
+- Frontend: SvelteKit single page at `frontend/src/routes/+page.svelte`.
+- Backend: FastAPI single module at `backend/app/main.py`.
+- Database: local SQLite file at `backend/miniopenwebui.sqlite3`.
+- Provider integration: one saved OpenAI-compatible provider config per user.
+- RAG: `.txt` upload, word chunking, keyword search, prompt injection, and displayed chunks.
+
+### Security Weaknesses Reviewed
+
+- API keys are stored in plaintext for local learning.
+- Sessions do not expire.
+- Cookies are not marked `secure` because local development uses HTTP.
+- There is no rate limiting, CSRF token, password policy, role system, or production secret management.
+- Uploaded document content can influence prompts.
+- Retrieved private chunks are sent to the configured model provider.
+
+### Suggested Refactor Direction
+
+1. Split backend concerns into modules.
+2. Split frontend UI into components.
+3. Add a tiny database migration pattern.
+4. Add response models and focused tests.
+5. Upgrade streaming parsing only after the plain-text streaming flow is fully understood.
+
+### Manual Verification
+
+No runtime verification was needed because this stage changed documentation only.
+
+The intended verification command is:
+
+```powershell
+git diff --name-only
+```
+
+Expected changed files:
+
+```text
+ARCHITECTURE_NOTES.md
+LEARNING_LOG.md
+PARITY_CHECK.md
+```
+
+### Suggested Commit Message
+
+```text
+Add teaching review and architecture recap
+```

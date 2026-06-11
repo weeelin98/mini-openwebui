@@ -6,6 +6,62 @@ This file compares the mini learning version with official Open WebUI. The goal 
 
 - Official Open WebUI source: `C:\OpenWebui\open-webui`
 - Mini learning project: `C:\OpenWebui\minopenwebui`
+- Note: the comparison prompt mentioned `C:\OpenWebui\mini-open-webui`, but the active mini workspace for this learning project is `C:\OpenWebui\minopenwebui`.
+
+## Official Source Review - 2026-06-11
+
+Scope: the prompt did not name one specific feature, so this review covers the learning modules built so far: health/app startup, frontend routing, chat request, streaming, conversation persistence, auth, model provider/settings, and RAG.
+
+### Flow Comparison
+
+| Area | My mini flow | Official Open WebUI likely flow | Important official files to read |
+| --- | --- | --- | --- |
+| Health and app startup | FastAPI creates `app`, initializes SQLite tables on import/startup, exposes `GET /health -> {"status":"ok"}`. | FastAPI uses an async lifespan, initializes config, Redis/task workers, model cache, tool servers, routers, static assets, readiness checks, and database health checks. | `backend/open_webui/main.py`, `backend/open_webui/config.py`, `backend/open_webui/internal/db.py`, `backend/open_webui/socket/main.py` |
+| Frontend routing | One SvelteKit page at `/` contains auth, chat, documents, and settings views as local state. | SvelteKit route tree separates root layout, app layout, auth page, chat home, chat-by-id page, admin settings, workspace knowledge, and many components. | `src/routes/+layout.svelte`, `src/routes/+layout.js`, `src/routes/(app)/+layout.svelte`, `src/routes/(app)/+page.svelte`, `src/routes/(app)/c/[id]/+page.svelte`, `src/routes/auth/+page.svelte` |
+| Chat request | Frontend calls `POST /api/chat` with one message and optional conversation id. Backend reads saved settings, retrieves keyword RAG chunks, calls one OpenAI-compatible `/chat/completions`, saves user and assistant messages, returns `{"reply":"..."}`. | Frontend `Chat.svelte` builds rich chat payloads with model, history, files, tools, params, metadata, and stream preference. Backend processes payload through middleware, resolves model/provider, applies model access, filters/system prompts/tools/RAG, then calls OpenAI/Ollama/function routes. | `src/lib/components/chat/Chat.svelte`, `src/lib/apis/index.ts`, `backend/open_webui/main.py`, `backend/open_webui/utils/middleware.py`, `backend/open_webui/utils/chat.py`, `backend/open_webui/routers/openai.py`, `backend/open_webui/routers/ollama.py` |
+| Streaming response | Frontend uses `fetch()` and `ReadableStream.getReader()` to append plain text chunks. Backend requests provider streaming and forwards text chunks. | Official code generally treats provider streaming as SSE, parses OpenAI-style delta events, forwards sources/usage/model selection/errors, supports cancellation/background cleanup, and throttles UI rendering. | `src/lib/apis/streaming/index.ts`, `src/lib/components/chat/Chat.svelte`, `src/lib/components/chat/Messages.svelte`, `backend/open_webui/utils/chat.py`, `backend/open_webui/utils/middleware.py`, `backend/open_webui/routers/openai.py` |
+| Conversation persistence | SQLite tables `conversations` and `messages`, scoped by `user_id`, store title, role, content, and timestamps. | Official chat persistence stores richer chat JSON, message maps, per-message records, folders, tags, pinned/archive/share state, stats/export, file links, access checks, and search. | `backend/open_webui/routers/chats.py`, `backend/open_webui/models/chats.py`, `backend/open_webui/models/chat_messages.py`, `backend/open_webui/models/messages.py` |
+| Auth | Local username/password, PBKDF2 password hash, opaque session id in an HttpOnly cookie, `GET /api/me`, user-owned conversations/documents/settings. | Official auth supports bcrypt/JWT/cookies/API keys plus optional OAuth/OIDC/LDAP/trusted-header behavior, roles, signup policy, session invalidation, user metadata, groups, and admin paths. | `backend/open_webui/routers/auths.py`, `backend/open_webui/utils/auth.py`, `backend/open_webui/models/auths.py`, `backend/open_webui/models/users.py`, `src/lib/apis/auths/index.ts`, `src/routes/auth/+page.svelte` |
+| Model provider and settings | One saved OpenAI-compatible provider per user: API base URL, local-learning API key, model name, and a test connection endpoint. Chat always uses this one config. | Official Open WebUI supports multiple OpenAI-compatible and Ollama connections, model discovery/cache, per-provider config, admin updates, model access control, Azure/Responses API adaptations, pipelines, direct connections, and custom headers/cookies. | `backend/open_webui/routers/configs.py`, `backend/open_webui/routers/openai.py`, `backend/open_webui/routers/ollama.py`, `backend/open_webui/models/models.py`, `backend/open_webui/config.py`, `src/lib/components/chat/Settings/*`, `src/routes/(app)/admin/settings/[tab]/+page.svelte` |
+| RAG and files | Upload `.txt` content, split into fixed-size word chunks, store chunks in SQLite, keyword-rank chunks, inject top matches into prompt, return used chunks. | Official file/RAG flow stores uploaded files, processes many file types, tracks processing state, extracts text, embeds chunks, writes to vector DB collections, links files to knowledge bases, applies access control, and returns sources/citations. | `backend/open_webui/routers/files.py`, `backend/open_webui/routers/retrieval.py`, `backend/open_webui/routers/knowledge.py`, `backend/open_webui/models/files.py`, `backend/open_webui/models/knowledge.py`, `backend/open_webui/utils/files.py`, `backend/open_webui/utils/embeddings.py`, `backend/open_webui/retrieval/*`, `src/lib/apis/files/index.ts`, `src/lib/apis/retrieval/index.ts`, `src/lib/apis/knowledge/index.ts`, `src/lib/components/workspace/Knowledge*` |
+
+### Similarities
+
+- Both projects use a Svelte/SvelteKit frontend and a Python web backend.
+- Both expose a backend health endpoint.
+- Both route chat through browser fetch calls to backend APIs.
+- Both distinguish user messages from assistant messages.
+- Both support streaming as an incremental response flow.
+- Both store chats and user-scoped data.
+- Both can send requests to OpenAI-compatible chat completions APIs.
+- Both use document context to augment chat prompts.
+
+### Differences
+
+- The mini backend is currently one educational FastAPI file; official Open WebUI splits routing, models, middleware, provider logic, config, auth, and utilities across many modules.
+- The mini frontend is one Svelte page; official Open WebUI has a route tree, shared stores, API helper modules, and many chat/workspace/settings components.
+- The mini chat endpoint owns persistence and provider calls directly; official Open WebUI separates chat generation from chat history management.
+- The mini stream forwards plain text chunks; official Open WebUI handles OpenAI-style SSE deltas, source events, usage events, error events, and UI throttling.
+- The mini database schema is hand-created SQLite tables; official Open WebUI has a broader database model with migrations, async sessions, access control, metadata, exports, and search.
+- The mini RAG path is keyword-only; official Open WebUI has file processing, embeddings, vector retrieval, knowledge bases, citations, and permissions.
+
+### Intentional Simplifications
+
+- Keep one provider config before learning provider registries.
+- Keep one-page frontend state before learning global stores and nested route layouts.
+- Use SQLite directly before learning ORM/session/migration layers.
+- Use an opaque local session cookie before learning JWT invalidation, OAuth, roles, and API keys.
+- Use keyword search before learning embeddings and vector databases.
+- Return simple JSON/plain text before learning official-style event streams and metadata events.
+
+### What To Learn Next
+
+1. Split the mini backend into routers and small service modules once the single-file version becomes hard to navigate.
+2. Split the mini frontend into routes and reusable components: auth, chat, documents, settings, conversation list, and message list.
+3. Study official streaming more deeply: SSE parsing, `[DONE]`, error events, citations/sources, and cancellation.
+4. Add lightweight migrations before changing the database schema again.
+5. Learn embeddings and vector retrieval after the current keyword RAG is comfortable.
+6. Study official model/provider config after the single-provider settings page feels solid.
 
 ## Comparison Table
 
@@ -342,6 +398,69 @@ Intentionally omitted in this stage:
 - Document permissions beyond the current user
 - Semantic ranking
 - Citations beyond showing retrieved chunks
+
+## Stage 12 Teaching Review Parity Note
+
+Decision: `Reference only`
+
+Stage 12 did not add features. It reviewed the mini project as a learning project and compared its current shape with official Open WebUI.
+
+Current mini architecture:
+
+```text
+SvelteKit single page
+-> FastAPI single module
+-> SQLite
+-> one OpenAI-compatible provider config
+-> optional keyword RAG context
+```
+
+Official Open WebUI architecture is broader:
+
+```text
+SvelteKit route tree and component system
+-> FastAPI app with many routers, middleware, models, services, and utilities
+-> production database models and migrations
+-> multiple providers and model access controls
+-> advanced file processing, embeddings, vector retrieval, and knowledge bases
+```
+
+### Stage 12 Similarities
+
+- Both have a Svelte/SvelteKit frontend.
+- Both have a Python backend.
+- Both support authenticated chat.
+- Both persist conversations.
+- Both support streaming responses.
+- Both can use OpenAI-compatible chat completions.
+- Both can add document context to chat.
+
+### Stage 12 Differences
+
+- Mini keeps most behavior in `backend/app/main.py` and `frontend/src/routes/+page.svelte`.
+- Official separates behavior into many backend routers, model tables, utility layers, middleware flows, frontend routes, shared stores, and components.
+- Mini uses direct SQLite and simple helper functions.
+- Official uses richer models, migrations, access control, background work, config layers, and provider abstractions.
+- Mini uses keyword RAG.
+- Official uses advanced retrieval concepts such as file processing, embeddings, vector databases, knowledge bases, sources, and permissions.
+
+### Stage 12 Intentional Simplifications
+
+- No new feature work.
+- No attempt to match official folder structure yet.
+- No production auth hardening.
+- No production secret storage.
+- No vector database or embeddings.
+- No official-style streaming event protocol.
+- No admin settings, roles, groups, or sharing.
+
+### Stage 12 Next Learning Targets
+
+1. Refactor backend modules without changing behavior.
+2. Refactor frontend components without changing behavior.
+3. Add a minimal migration habit before future schema edits.
+4. Add focused tests around security and ownership boundaries.
+5. Study official streaming and RAG internals after the current simplified flows are easy to explain.
 
 ## Parity Review Method
 
