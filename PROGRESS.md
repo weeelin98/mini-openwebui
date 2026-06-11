@@ -4,7 +4,7 @@ This file tracks the learning rebuild by stage. Each stage should be completed, 
 
 ## Current Status
 
-Current stage: Stage 10 - Parity Review
+Current stage: Stage 11 - Parity Review
 
 ## Stages
 
@@ -20,7 +20,8 @@ Current stage: Stage 10 - Parity Review
 | 7 | SQLite Persistence | Complete | Save conversations and messages so chat survives refresh. |
 | 8 | Minimal User Authentication | Complete | Add local users, sessions, login/logout, and per-user conversations. |
 | 9 | Model Settings Page | Complete | Save API base URL, API key, and model name in local SQLite settings. |
-| 10 | Parity Review | Not started | Compare the mini app against selected official Open WebUI features. |
+| 10 | Simplest RAG | Complete | Upload `.txt`, chunk text, keyword search chunks, and inject matching context into chat. |
+| 11 | Parity Review | Not started | Compare the mini app against selected official Open WebUI features. |
 
 ## Stage 0 Checklist
 
@@ -1145,6 +1146,150 @@ Add minimal model settings page
 1. Why does chat need an API Base URL, API key, and model name?
 2. Why does the backend avoid sending the saved API key back to the frontend?
 3. What is the main convenience difference between PowerShell environment variables and saved DB settings?
+
+## Stage 10 - Simplest RAG
+
+### Concept Explanation
+
+- RAG: Retrieval-Augmented Generation, where the app retrieves relevant document text before asking the model to answer.
+- Retrieve / augment / generate: retrieve finds matching chunks, augment inserts those chunks into the prompt, and generate asks the model to answer with that context.
+- Chunking: splitting a longer document into smaller searchable pieces.
+- Keyword search vs semantic search: keyword search matches literal words, while semantic search understands meaning through embeddings; this stage uses only keyword search.
+- Learning value: this keeps the RAG flow visible without adding embeddings, vector databases, PDF parsing, or web search.
+
+### Files To Modify
+
+- `backend/app/main.py`
+- `frontend/src/routes/+page.svelte`
+- `PROGRESS.md`
+- `PARITY_CHECK.md`
+- `LEARNING_LOG.md`
+
+### Minimal Implementation
+
+- Added a `documents` table.
+- Added a `document_chunks` table.
+- Added `POST /api/documents` for `.txt` uploads.
+- Added `GET /api/documents` to list uploaded documents.
+- Added `POST /api/rag/search` for keyword search.
+- Split uploaded text into word-based chunks.
+- Retrieved top matching chunks during chat.
+- Injected retrieved chunks into the model prompt.
+- Returned retrieved chunks from non-streaming chat.
+- Added chunk IDs to streaming chat response headers.
+- Added a frontend `Docs` view.
+- Added `.txt` file selection and upload.
+- Displayed uploaded documents.
+- Displayed chunks used for the latest chat response.
+
+### Exact Commands To Run
+
+Backend PowerShell window:
+
+```powershell
+cd C:\OpenWebui\minopenwebui
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend\requirements.txt
+python -m uvicorn app.main:app --app-dir backend --host localhost --port 8081
+```
+
+Frontend PowerShell window:
+
+```powershell
+cd C:\OpenWebui\minopenwebui\frontend
+npm.cmd install
+npm.cmd run dev
+```
+
+Then open:
+
+```text
+http://localhost:5174
+```
+
+### Sample TXT Document
+
+Save this as `luma-notes.txt`:
+
+```text
+The Luma project uses SQLite as its database for local learning.
+It stores conversations, messages, documents, and document chunks.
+The support contact is docs@example.test.
+The theme color mentioned in this document is teal.
+```
+
+### Expected Output
+
+Expected UI behavior:
+
+- Log in or register.
+- Save model settings if they are not already saved.
+- Click `Docs`.
+- Upload `luma-notes.txt`.
+- Confirm the document appears in the uploaded document list.
+- Click `Chat`.
+- Ask: `What database does Luma use?`
+- The assistant should answer using the document context.
+- The page should show the chunk from `luma-notes.txt` that was used.
+
+Actual verification:
+
+```text
+npm.cmd run build
+DocumentFilename=luma-notes.txt
+DocumentChunkCount=1
+DocumentListCount=1
+SearchCount=1
+TopChunkFilename=luma-notes.txt
+TopChunkMentionsSQLite=True
+RejectsNonTxt=400:Only .txt files are supported
+ChatReply=The Luma project uses SQLite as its database. [Chunk 1]
+ChatReturnedChunks=1
+PromptHasContext=True
+PromptHasSQLite=True
+PromptHasQuestion=True
+```
+
+### Manual Verification Checklist
+
+- [x] `.txt` uploads are accepted.
+- [x] Non-`.txt` uploads are rejected.
+- [x] Documents are stored in SQLite.
+- [x] Chunks are stored in SQLite.
+- [x] Uploaded documents can be listed.
+- [x] Keyword search returns matching chunks.
+- [x] Chat retrieves matching chunks.
+- [x] Chat injects retrieved context into the model prompt.
+- [x] Non-streaming chat returns used chunks.
+- [x] Frontend build passes.
+- [x] Frontend has a `Docs` view.
+- [x] Frontend uploads `.txt` content.
+- [x] Frontend lists uploaded documents.
+- [x] Frontend displays chunks used for the latest response.
+- [x] No embeddings were added.
+- [x] No vector database was added.
+- [x] No PDF support was added.
+- [x] No web search was added.
+- [ ] Run both servers.
+- [ ] Log in or register.
+- [ ] Save model settings.
+- [ ] Upload `luma-notes.txt`.
+- [ ] Ask `What database does Luma use?`
+- [ ] Confirm the assistant answers from the file.
+- [ ] Confirm the page shows the chunk used.
+
+### Git Commit Message Suggestion
+
+```text
+Add simple keyword RAG
+```
+
+### Comprehension Questions
+
+1. What are the three steps in retrieve / augment / generate?
+2. Why do we split a document into chunks before searching it?
+3. Why can keyword search miss relevant text that semantic search might find?
 
 ## Next Stage Template
 

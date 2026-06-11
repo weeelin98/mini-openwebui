@@ -801,3 +801,115 @@ MissingSettings=400:Model settings are missing. Open Settings and save them firs
 ```text
 Add minimal model settings page
 ```
+
+## 2026-06-11 - Stage 10 Completed
+
+### What Happened
+
+- Added a `documents` table.
+- Added a `document_chunks` table.
+- Added `.txt` document upload through `POST /api/documents`.
+- Added uploaded document listing through `GET /api/documents`.
+- Added keyword chunk search through `POST /api/rag/search`.
+- Split uploaded text into word-based chunks.
+- Retrieved top matching chunks during normal chat.
+- Retrieved top matching chunks during streaming chat.
+- Injected retrieved chunks into the model prompt.
+- Returned retrieved chunks from non-streaming chat.
+- Added retrieved chunk IDs to streaming response headers.
+- Added a frontend `Docs` view.
+- Added `.txt` file selection and upload.
+- Displayed uploaded documents and chunk counts.
+- Displayed retrieved chunks for the latest chat response.
+- Updated `PROGRESS.md` and `PARITY_CHECK.md`.
+
+### What Was Learned
+
+- RAG means retrieving relevant document context before generation.
+- The retrieve step finds relevant chunks.
+- The augment step adds those chunks to the prompt.
+- The generate step asks the model to answer with the augmented prompt.
+- Keyword search is useful for learning, but it only matches literal words.
+
+### What Was Intentionally Not Built
+
+- Embeddings
+- Vector databases
+- PDF support
+- Web search
+- Semantic search
+- File deletion
+- Advanced ranking
+- Full Open WebUI document handling
+
+### Commands For Manual Verification
+
+Backend PowerShell window:
+
+```powershell
+cd C:\OpenWebui\minopenwebui
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend\requirements.txt
+python -m uvicorn app.main:app --app-dir backend --host localhost --port 8081
+```
+
+Frontend PowerShell window:
+
+```powershell
+cd C:\OpenWebui\minopenwebui\frontend
+npm.cmd install
+npm.cmd run dev
+```
+
+Then open:
+
+```text
+http://localhost:5174
+```
+
+### Sample TXT Document
+
+Save this as `luma-notes.txt`:
+
+```text
+The Luma project uses SQLite as its database for local learning.
+It stores conversations, messages, documents, and document chunks.
+The support contact is docs@example.test.
+The theme color mentioned in this document is teal.
+```
+
+### Expected Output
+
+- Log in or register.
+- Save model settings if needed.
+- Open `Docs`.
+- Upload `luma-notes.txt`.
+- Open `Chat`.
+- Ask `What database does Luma use?`
+- The assistant should answer from the uploaded document.
+- The page should show the retrieved chunk from `luma-notes.txt`.
+
+### Actual Verification
+
+```text
+npm.cmd run build
+DocumentFilename=luma-notes.txt
+DocumentChunkCount=1
+DocumentListCount=1
+SearchCount=1
+TopChunkFilename=luma-notes.txt
+TopChunkMentionsSQLite=True
+RejectsNonTxt=400:Only .txt files are supported
+ChatReply=The Luma project uses SQLite as its database. [Chunk 1]
+ChatReturnedChunks=1
+PromptHasContext=True
+PromptHasSQLite=True
+PromptHasQuestion=True
+```
+
+### Suggested Commit Message
+
+```text
+Add simple keyword RAG
+```

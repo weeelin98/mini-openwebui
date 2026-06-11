@@ -19,9 +19,9 @@ This file compares the mini learning version with official Open WebUI. The goal 
 | Chat API | Production API supporting model providers, streaming, auth, and persistence. | Simple chat endpoint returning one provider-backed response. | Started | Stage 5 calls an OpenAI-compatible chat completions endpoint. |
 | Streaming | Supports streaming model responses. | Minimal streaming response path. | Started | Stage 6 adds `POST /api/chat/stream` and frontend chunk rendering. |
 | Authentication | Full user/session/auth support. | Minimal local username/password auth with an HttpOnly session cookie. | Started | Stage 8 adds register, login, logout, `/api/me`, and per-user conversation access. |
-| Persistence | Stores users, chats, settings, files, and more. | SQLite users, sessions, conversations, messages, and model settings only. | Started | Stage 9 adds local model settings storage. |
+| Persistence | Stores users, chats, settings, files, and more. | SQLite users, sessions, conversations, messages, model settings, documents, and chunks only. | Started | Stage 10 adds local document and chunk storage. |
 | Model providers | Multiple provider integrations and configuration paths. | One saved OpenAI-compatible provider config per user. | Started | Stage 9 saves API base URL, API key, and model name. |
-| File upload/RAG | Advanced upload, retrieval, and document features. | Omitted for early stages. | Intentionally omitted | Can become a later optional track. |
+| File upload/RAG | Advanced upload, retrieval, embeddings, vector search, document parsing, and RAG features. | `.txt` upload, chunking, keyword search, and prompt injection only. | Started | Stage 10 adds the simplest RAG flow without embeddings or vector DBs. |
 | Admin/settings | Extensive configuration and admin controls. | Minimal local model settings page. | Started | Stage 9 adds only model connection settings. |
 | Theming | Polished production UI and theme system. | Clean but simple learning UI. | Not started | Avoid spending early stages on visual complexity. |
 | Testing | Production test and quality tooling. | Small targeted checks per stage. | Not started | Tests should match the stage's risk level. |
@@ -287,6 +287,61 @@ Intentionally omitted in this stage:
 - Production-grade secret storage
 - Key encryption
 - Usage limits or billing display
+
+## Stage 10 Parity Note
+
+Decision: `Implement`
+
+The official Open WebUI has more advanced document and RAG capabilities, including richer file handling, embedding pipelines, vector retrieval, metadata, permissions, and provider-specific behavior. The mini version now implements only the core learning flow:
+
+```text
+Upload .txt -> split into chunks -> keyword search -> inject matching chunks into chat prompt
+```
+
+Storage is limited to:
+
+```text
+documents
+- id
+- user_id
+- filename
+- created_at
+
+document_chunks
+- id
+- document_id
+- chunk_index
+- content
+- created_at
+```
+
+The new learning endpoints are:
+
+```text
+POST /api/documents
+GET /api/documents
+POST /api/rag/search
+```
+
+Chat now retrieves context before model calls:
+
+```text
+POST /api/chat
+POST /api/chat/stream
+-> keyword search user documents
+-> inject top chunks into model prompt
+```
+
+Intentionally omitted in this stage:
+
+- Embeddings
+- Vector databases
+- PDF parsing
+- Web search
+- File deletion
+- Document permissions beyond the current user
+- Semantic ranking
+- Citations beyond showing retrieved chunks
 
 ## Parity Review Method
 

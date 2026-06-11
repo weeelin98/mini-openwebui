@@ -2,6 +2,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import sqlite3
 import uuid
@@ -42,9 +43,50 @@ class ModelSettingsRequest(BaseModel):
     model_name: str
 
 
+class DocumentUploadRequest(BaseModel):
+    filename: str
+    content: str
+
+
+class RagSearchRequest(BaseModel):
+    query: str
+
+
 DB_PATH = Path(__file__).resolve().parents[1] / "miniopenwebui.sqlite3"
 SESSION_COOKIE_NAME = "miniopenwebui_session"
 PASSWORD_HASH_ITERATIONS = 260000
+CHUNK_WORD_COUNT = 120
+CHUNK_WORD_OVERLAP = 20
+RAG_TOP_K = 3
+STOP_WORDS = {
+    "a",
+    "an",
+    "and",
+    "are",
+    "as",
+    "at",
+    "be",
+    "by",
+    "do",
+    "does",
+    "for",
+    "from",
+    "how",
+    "in",
+    "is",
+    "it",
+    "of",
+    "on",
+    "or",
+    "the",
+    "to",
+    "what",
+    "when",
+    "where",
+    "who",
+    "why",
+    "with",
+}
 
 app = FastAPI()
 
@@ -54,6 +96,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
+    expose_headers=["X-RAG-Chunk-Ids"],
 )
 
 
@@ -131,6 +174,29 @@ def init_db():
                 model_name TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 FOREIGN KEY (user_id) REFERENCES users (id)
+            )
+            """
+        )
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS documents (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users (id)
+            )
+            """
+        )
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS document_chunks (
+                id TEXT PRIMARY KEY,
+                document_id TEXT NOT NULL,
+                chunk_index INTEGER NOT NULL,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (document_id) REFERENCES documents (id)
             )
             """
         )
@@ -421,6 +487,185 @@ def read_chat_config(user_id):
     )
 
 
+def tokenize(text):
+    return [
+        token
+        for token in re.findall(r"\w+", text.lower())
+        if len(token) > 2 and token not in STOP_WORDS
+    ]
+
+
+def split_text_into_chunks(text):
+    words = text.split()
+
+    if not words:
+        return []
+
+    chunks = []
+    step = CHUNK_WORD_COUNT - CHUNK_WORD_OVERLAP
+
+    for start in range(0, len(words), step):
+        chunk_words = words[start : start + CHUNK_WORD_COUNT]
+
+        if not chunk_words:
+            break
+
+        chunks.append(" ".join(chunk_words))
+
+        if start + CHUNK_WORD_COUNT >= len(words):
+            break
+
+    return chunks
+
+
+def create_document_record(user_id, filename, content):
+    clean_filename = filename.strip()
+
+    if not clean_filename.lower().endswith(".txt"):
+        raise HTTPException(status_code=400, detail="Only .txt files are supported")
+
+    if not content.strip():
+        raise HTTPException(status_code=400, detail="Document content is required")
+
+    chunks = split_text_into_chunks(content)
+
+    if not chunks:
+        raise HTTPException(status_code=400, detail="Document did not contain searchable text")
+
+    document_id = str(uuid.uuid4())
+    created_at = now_iso()
+
+    with get_db() as db:
+        db.execute(
+            """
+            INSERT INTO documents (id, user_id, filename, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (document_id, user_id, clean_filename, created_at),
+        )
+
+        for chunk_index, chunk in enumerate(chunks):
+            db.execute(
+                """
+                INSERT INTO document_chunks (
+                    id,
+                    document_id,
+                    chunk_index,
+                    content,
+                    created_at
+                )
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (str(uuid.uuid4()), document_id, chunk_index, chunk, created_at),
+            )
+
+    return {
+        "id": document_id,
+        "filename": clean_filename,
+        "created_at": created_at,
+        "chunk_count": len(chunks),
+    }
+
+
+def list_document_records(user_id):
+    with get_db() as db:
+        rows = db.execute(
+            """
+            SELECT
+                documents.id,
+                documents.filename,
+                documents.created_at,
+                COUNT(document_chunks.id) AS chunk_count
+            FROM documents
+            LEFT JOIN document_chunks ON document_chunks.document_id = documents.id
+            WHERE documents.user_id = ?
+            GROUP BY documents.id
+            ORDER BY documents.created_at DESC
+            """,
+            (user_id,),
+        ).fetchall()
+
+    return [row_to_dict(row) for row in rows]
+
+
+def chunk_view(row, score):
+    return {
+        "id": row["id"],
+        "document_id": row["document_id"],
+        "filename": row["filename"],
+        "chunk_index": row["chunk_index"],
+        "content": row["content"],
+        "score": score,
+    }
+
+
+def search_document_chunks(user_id, query, limit=RAG_TOP_K):
+    terms = tokenize(query)
+
+    if not terms:
+        return []
+
+    with get_db() as db:
+        rows = db.execute(
+            """
+            SELECT
+                document_chunks.id,
+                document_chunks.document_id,
+                document_chunks.chunk_index,
+                document_chunks.content,
+                documents.filename
+            FROM document_chunks
+            JOIN documents ON documents.id = document_chunks.document_id
+            WHERE documents.user_id = ?
+            """,
+            (user_id,),
+        ).fetchall()
+
+    scored_chunks = []
+
+    for row in rows:
+        content = row["content"].lower()
+        score = sum(content.count(term) for term in terms)
+
+        if score > 0:
+            scored_chunks.append(chunk_view(row, score))
+
+    scored_chunks.sort(
+        key=lambda chunk: (
+            -chunk["score"],
+            chunk["filename"],
+            chunk["chunk_index"],
+        )
+    )
+
+    return scored_chunks[:limit]
+
+
+def build_chat_messages(message, context_chunks):
+    if not context_chunks:
+        return [{"role": "user", "content": message}]
+
+    context_text = "\n\n".join(
+        f"[Chunk {index + 1}: {chunk['filename']} #{chunk['chunk_index'] + 1}]\n"
+        f"{chunk['content']}"
+        for index, chunk in enumerate(context_chunks)
+    )
+
+    return [
+        {
+            "role": "system",
+            "content": (
+                "Use the provided context when it is relevant. "
+                "If you use the context, mention the chunk label that supported the answer."
+            ),
+        },
+        {
+            "role": "user",
+            "content": f"Context:\n{context_text}\n\nQuestion:\n{message}",
+        },
+    ]
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -554,6 +799,24 @@ def test_model_settings(current_user=Depends(get_current_user)):
     return {"status": "ok", "model": model, "reply": reply}
 
 
+@app.post("/api/documents")
+def upload_document(
+    request: DocumentUploadRequest,
+    current_user=Depends(get_current_user),
+):
+    return create_document_record(current_user["id"], request.filename, request.content)
+
+
+@app.get("/api/documents")
+def list_documents(current_user=Depends(get_current_user)):
+    return list_document_records(current_user["id"])
+
+
+@app.post("/api/rag/search")
+def rag_search(request: RagSearchRequest, current_user=Depends(get_current_user)):
+    return {"chunks": search_document_chunks(current_user["id"], request.query)}
+
+
 @app.post("/api/conversations")
 def create_conversation(
     request: ConversationCreate | None = None,
@@ -616,8 +879,15 @@ def chat(request: ChatRequest, current_user=Depends(get_current_user)):
     if request.conversation_id:
         save_message(request.conversation_id, current_user["id"], "user", message)
 
+    context_chunks = search_document_chunks(current_user["id"], message)
     base_url, api_key, model = read_chat_config(current_user["id"])
-    http_request = build_chat_request(base_url, api_key, model, message)
+    http_request = build_chat_request(
+        base_url,
+        api_key,
+        model,
+        message,
+        context_chunks=context_chunks,
+    )
 
     try:
         with urlopen(http_request, timeout=60) as response:
@@ -649,7 +919,7 @@ def chat(request: ChatRequest, current_user=Depends(get_current_user)):
     if request.conversation_id:
         save_message(request.conversation_id, current_user["id"], "assistant", reply)
 
-    return {"reply": reply}
+    return {"reply": reply, "chunks": context_chunks}
 
 
 @app.post("/api/chat/stream")
@@ -662,8 +932,16 @@ def chat_stream(request: ChatRequest, current_user=Depends(get_current_user)):
     if request.conversation_id:
         save_message(request.conversation_id, current_user["id"], "user", message)
 
+    context_chunks = search_document_chunks(current_user["id"], message)
     base_url, api_key, model = read_chat_config(current_user["id"])
-    http_request = build_chat_request(base_url, api_key, model, message, stream=True)
+    http_request = build_chat_request(
+        base_url,
+        api_key,
+        model,
+        message,
+        stream=True,
+        context_chunks=context_chunks,
+    )
 
     try:
         response = urlopen(http_request, timeout=60)
@@ -681,13 +959,14 @@ def chat_stream(request: ChatRequest, current_user=Depends(get_current_user)):
     return StreamingResponse(
         stream_and_save_chat_chunks(response, request.conversation_id, current_user["id"]),
         media_type="text/plain",
+        headers={"X-RAG-Chunk-Ids": ",".join(chunk["id"] for chunk in context_chunks)},
     )
 
-def build_chat_request(base_url, api_key, model, message, stream=False):
+def build_chat_request(base_url, api_key, model, message, stream=False, context_chunks=None):
     completion_url = f"{base_url.rstrip('/')}/chat/completions"
     payload = {
         "model": model,
-        "messages": [{"role": "user", "content": message}],
+        "messages": build_chat_messages(message, context_chunks or []),
         "stream": stream,
     }
 

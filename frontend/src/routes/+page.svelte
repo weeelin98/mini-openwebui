@@ -25,6 +25,13 @@
   let chatError = '';
   let conversationError = '';
   let useStreaming = true;
+  let documents = [];
+  let selectedDocumentFile = null;
+  let documentError = '';
+  let documentSuccess = '';
+  let isLoadingDocuments = false;
+  let isUploadingDocument = false;
+  let usedChunks = [];
   let modelSettings = {
     api_base_url: '',
     api_key: '',
@@ -91,6 +98,14 @@
     messageText = '';
     chatError = '';
     conversationError = '';
+    usedChunks = [];
+  }
+
+  function resetDocumentState() {
+    documents = [];
+    selectedDocumentFile = null;
+    documentError = '';
+    documentSuccess = '';
   }
 
   function resetSettingsState() {
@@ -124,6 +139,8 @@
   function switchView(nextView) {
     activeView = nextView;
     chatError = '';
+    documentError = '';
+    documentSuccess = '';
     settingsError = '';
     settingsSuccess = '';
   }
@@ -151,10 +168,12 @@
     try {
       currentUser = await requestJson('/api/me');
       await loadModelSettings();
+      await loadDocuments();
       await loadConversations();
     } catch (caughtError) {
       currentUser = null;
       resetChatState();
+      resetDocumentState();
       resetSettingsState();
 
       if (caughtError?.status !== 401) {
@@ -185,6 +204,7 @@
       username = '';
       password = '';
       await loadModelSettings();
+      await loadDocuments();
       await loadConversations();
     } catch (caughtError) {
       authError = caughtError instanceof Error ? caughtError.message : 'Authentication failed';
@@ -204,9 +224,79 @@
     } finally {
       currentUser = null;
       resetChatState();
+      resetDocumentState();
       resetSettingsState();
       isLoggingOut = false;
     }
+  }
+
+  async function loadDocuments() {
+    if (!currentUser) {
+      return;
+    }
+
+    isLoadingDocuments = true;
+    documentError = '';
+
+    try {
+      documents = await requestJson('/api/documents');
+    } catch (caughtError) {
+      documentError =
+        caughtError instanceof Error ? caughtError.message : 'Unable to load documents';
+    } finally {
+      isLoadingDocuments = false;
+    }
+  }
+
+  function handleDocumentFileChange(event) {
+    selectedDocumentFile = event.currentTarget.files?.[0] ?? null;
+    documentError = '';
+    documentSuccess = '';
+  }
+
+  async function uploadDocument() {
+    documentError = '';
+    documentSuccess = '';
+
+    if (!selectedDocumentFile) {
+      documentError = 'Choose a .txt file first.';
+      return;
+    }
+
+    if (!selectedDocumentFile.name.toLowerCase().endsWith('.txt')) {
+      documentError = 'Only .txt files are supported.';
+      return;
+    }
+
+    isUploadingDocument = true;
+
+    try {
+      const content = await selectedDocumentFile.text();
+      const document = await requestJson('/api/documents', {
+        method: 'POST',
+        body: JSON.stringify({
+          filename: selectedDocumentFile.name,
+          content
+        })
+      });
+      documents = [document, ...documents];
+      selectedDocumentFile = null;
+      documentSuccess = `Uploaded ${document.filename} with ${document.chunk_count} chunks.`;
+    } catch (caughtError) {
+      documentError =
+        caughtError instanceof Error ? caughtError.message : 'Unable to upload document';
+    } finally {
+      isUploadingDocument = false;
+    }
+  }
+
+  async function searchContextChunks(message) {
+    const data = await requestJson('/api/rag/search', {
+      method: 'POST',
+      body: JSON.stringify({ query: message })
+    });
+
+    return data.chunks ?? [];
   }
 
   async function loadModelSettings() {
@@ -377,6 +467,7 @@
       return;
     }
 
+    usedChunks = [];
     messages = [...messages, { role: 'user', text: trimmedMessage }];
     messageText = '';
     isSending = true;
@@ -406,9 +497,11 @@
     });
 
     messages = [...messages, { role: 'assistant', text: data.reply }];
+    usedChunks = data.chunks ?? [];
   }
 
   async function sendStreamingMessage(message, conversationId) {
+    usedChunks = await searchContextChunks(message);
     messages = [...messages, { role: 'assistant', text: '' }];
 
     const response = await fetch(`${API_BASE_URL}/api/chat/stream`, {
@@ -453,7 +546,7 @@
   <main class="auth-page">
     <section class="auth-panel" aria-label="Session status">
       <h1>Mini Open WebUI</h1>
-      <p>Stage 9 model settings are running</p>
+      <p>Stage 10 simple RAG is running</p>
       <p>Checking session...</p>
     </section>
   </main>
@@ -462,7 +555,7 @@
     <section class="auth-panel" aria-label="Authentication">
       <div class="auth-heading">
         <h1>Mini Open WebUI</h1>
-        <p>Stage 9 model settings are running</p>
+        <p>Stage 10 simple RAG is running</p>
       </div>
 
       <div class="health">
@@ -548,6 +641,13 @@
           Chat
         </button>
         <button
+          class:active={activeView === 'documents'}
+          on:click={() => switchView('documents')}
+          type="button"
+        >
+          Docs
+        </button>
+        <button
           class:active={activeView === 'settings'}
           on:click={() => switchView('settings')}
           type="button"
@@ -583,12 +683,15 @@
       </div>
     </aside>
 
-    <section class="workspace" aria-label={activeView === 'chat' ? 'Chat workspace' : 'Settings'}>
+    <section
+      class="workspace"
+      aria-label={activeView === 'chat' ? 'Chat workspace' : activeView === 'documents' ? 'Documents' : 'Settings'}
+    >
       {#if activeView === 'chat'}
         <header>
           <div>
             <h2>Chat</h2>
-            <p>Stage 9 model settings are running</p>
+            <p>Stage 10 simple RAG is running</p>
           </div>
 
           <div class="health">
@@ -617,6 +720,23 @@
           {/if}
         </div>
 
+        <section class="context-panel" aria-label="Retrieved context">
+          <h3>Retrieved context</h3>
+          {#if usedChunks.length === 0}
+            <p>No document chunks used for the latest response.</p>
+          {:else}
+            <div class="chunk-list">
+              {#each usedChunks as chunk}
+                <article class="chunk">
+                  <strong>{chunk.filename} chunk {chunk.chunk_index + 1}</strong>
+                  <small>Score: {chunk.score}</small>
+                  <p>{chunk.content}</p>
+                </article>
+              {/each}
+            </div>
+          {/if}
+        </section>
+
         <form on:submit|preventDefault={sendMessage}>
           <input
             aria-label="Message"
@@ -639,6 +759,50 @@
         {#if chatError}
           <p class="error">Chat error: {chatError}</p>
         {/if}
+      {:else if activeView === 'documents'}
+        <header>
+          <div>
+            <h2>Documents</h2>
+            <p>Upload .txt files for keyword-based RAG context.</p>
+          </div>
+
+          <div class="health">
+            {#if isLoadingDocuments}
+              <span>Loading documents...</span>
+            {:else}
+              <span>{documents.length} uploaded</span>
+            {/if}
+          </div>
+        </header>
+
+        <section class="upload-panel" aria-label="Document upload">
+          <input accept=".txt,text/plain" on:change={handleDocumentFileChange} type="file" />
+          <button disabled={isUploadingDocument} on:click={uploadDocument} type="button">
+            {isUploadingDocument ? 'Uploading...' : 'Upload .txt'}
+          </button>
+        </section>
+
+        {#if documentSuccess}
+          <p class="success">{documentSuccess}</p>
+        {/if}
+
+        {#if documentError}
+          <p class="error">Document error: {documentError}</p>
+        {/if}
+
+        <div class="document-list">
+          {#if documents.length === 0}
+            <p>No documents uploaded yet.</p>
+          {:else}
+            {#each documents as document}
+              <article class="document-item">
+                <strong>{document.filename}</strong>
+                <span>{document.chunk_count} chunks</span>
+                <small>{formatDate(document.created_at)}</small>
+              </article>
+            {/each}
+          {/if}
+        </div>
       {:else}
         <header>
           <div>
@@ -810,7 +974,7 @@
 
   .view-nav {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr 1fr 1fr;
     gap: 8px;
   }
 
@@ -839,6 +1003,12 @@
 
   h2 {
     font-size: 24px;
+    line-height: 1.2;
+  }
+
+  h3 {
+    margin: 0;
+    font-size: 16px;
     line-height: 1.2;
   }
 
@@ -921,6 +1091,50 @@
   .messages .assistant {
     background: #eef6ff;
     border-color: #bfdbfe;
+  }
+
+  .context-panel {
+    display: grid;
+    gap: 8px;
+    max-width: 860px;
+    padding-block: 4px;
+  }
+
+  .context-panel > p {
+    color: #6b7280;
+  }
+
+  .chunk-list {
+    display: grid;
+    gap: 8px;
+  }
+
+  .chunk,
+  .document-item {
+    display: grid;
+    gap: 4px;
+    padding: 10px 12px;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    background: #ffffff;
+  }
+
+  .chunk p {
+    color: #4b5563;
+  }
+
+  .upload-panel {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .document-list {
+    display: grid;
+    align-content: start;
+    gap: 8px;
+    max-width: 680px;
   }
 
   form:not(.auth-form):not(.settings-form) {
