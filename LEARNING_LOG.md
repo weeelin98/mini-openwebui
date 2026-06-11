@@ -419,3 +419,385 @@ Timeout=60
 ```text
 Call OpenAI-compatible chat completions
 ```
+
+## 2026-06-10 - Stage 6 Completed
+
+### What Happened
+
+- Added `POST /api/chat/stream`.
+- Kept non-streaming `POST /api/chat` as fallback.
+- Sent `stream: true` to the OpenAI-compatible chat completions endpoint.
+- Parsed provider SSE-style `data:` events.
+- Extracted `choices[0].delta.content` chunks.
+- Forwarded text chunks to the frontend as a plain text stream.
+- Added a minimal `Streaming mode` checkbox.
+- Used frontend `fetch` plus `ReadableStream`.
+- Displayed assistant text as chunks arrive.
+- Updated `PROGRESS.md` and `PARITY_CHECK.md`.
+
+### What Was Learned
+
+- Streaming improves chat UX by showing output before the full response is complete.
+- A chunk is one small piece of generated output.
+- Normal HTTP responses return one complete body, while streaming responses send pieces over time.
+- Provider streams may use SSE-style `data:` events, while the browser frontend can read the backend stream with `fetch` and `ReadableStream`.
+- This maps conceptually to Open WebUI's progressive assistant response display, but without advanced production features.
+
+### What Was Intentionally Not Built
+
+- Database persistence
+- Authentication
+- Markdown rendering
+- Multiple provider support
+- Stream cancellation
+- Token usage display
+
+### Commands For Manual Verification
+
+Backend PowerShell window:
+
+```powershell
+cd C:\OpenWebui\minopenwebui
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend\requirements.txt
+$env:OPENAI_API_BASE_URL = "https://api.openai.com/v1"
+$env:OPENAI_API_KEY = "YOUR_API_KEY_HERE"
+$env:OPENAI_MODEL = "YOUR_MODEL_NAME"
+python -m uvicorn app.main:app --app-dir backend --host localhost --port 8081
+```
+
+Frontend PowerShell window:
+
+```powershell
+cd C:\OpenWebui\minopenwebui\frontend
+npm.cmd install
+npm.cmd run dev
+```
+
+Then open:
+
+```text
+http://localhost:5174
+```
+
+### Expected Output
+
+- `Streaming mode` is checked by default.
+- Sending a message shows `Streaming assistant...`.
+- The assistant message appears chunk by chunk.
+- Turning off `Streaming mode` uses the old non-streaming fallback.
+
+### Actual Verification
+
+```text
+npm.cmd run build
+ProviderUrl=https://example.test/v1/chat/completions
+StreamFlag=True
+Chunks=['Hel', 'lo']
+Joined=Hello
+Closed=True
+```
+
+### Suggested Commit Message
+
+```text
+Add streaming chat responses
+```
+
+## 2026-06-10 - Stage 7 Completed
+
+### What Happened
+
+- Added SQLite database initialization.
+- Added a `conversations` table.
+- Added a `messages` table.
+- Added `POST /api/conversations`.
+- Added `GET /api/conversations`.
+- Added `GET /api/conversations/{id}/messages`.
+- Added `POST /api/conversations/{id}/messages`.
+- Saved user and assistant messages during chat when `conversation_id` is provided.
+- Added a frontend conversation list.
+- Added new conversation creation.
+- Loaded messages when selecting a conversation.
+- Sent `conversation_id` from the frontend during chat.
+- Updated `PROGRESS.md` and `PARITY_CHECK.md`.
+
+### What Was Learned
+
+- Chat apps need persistence so conversations survive refreshes.
+- SQLite stores structured data in a local file without a separate database server.
+- A table stores rows of one kind of data.
+- Conversations and messages are separate because one conversation has many messages.
+- `role=user` and `role=assistant` identify who produced each message.
+
+### What Was Intentionally Not Built
+
+- Authentication
+- RAG
+- Multi-user support
+- Full migration framework
+- File storage
+- Message metadata beyond role/content/time
+
+### Commands For Manual Verification
+
+Backend PowerShell window:
+
+```powershell
+cd C:\OpenWebui\minopenwebui
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend\requirements.txt
+$env:OPENAI_API_BASE_URL = "https://api.openai.com/v1"
+$env:OPENAI_API_KEY = "YOUR_API_KEY_HERE"
+$env:OPENAI_MODEL = "YOUR_MODEL_NAME"
+python -m uvicorn app.main:app --app-dir backend --host localhost --port 8081
+```
+
+Frontend PowerShell window:
+
+```powershell
+cd C:\OpenWebui\minopenwebui\frontend
+npm.cmd install
+npm.cmd run dev
+```
+
+Then open:
+
+```text
+http://localhost:5174
+```
+
+### Expected Database File Location
+
+```text
+C:\OpenWebui\minopenwebui\backend\miniopenwebui.sqlite3
+```
+
+### Expected Output
+
+- Click `New` to create a conversation.
+- Send a message.
+- The user message and assistant reply appear in the selected conversation.
+- Refresh the page.
+- The conversation remains in the list.
+- Selecting it reloads the saved messages.
+
+### Actual Verification
+
+```text
+npm.cmd run build
+DefaultTitle=New conversation
+Tables=conversations,messages
+ConversationTitle=Verification
+SavedRoles=user,assistant
+SavedContents=hello|hi there
+ChatReply=Mock reply
+ChatSaved=user:persist me|assistant:Mock reply
+StreamChunks=Hello
+StreamSaved=assistant:Hello
+```
+
+### Suggested Commit Message
+
+```text
+Add SQLite conversation persistence
+```
+
+## 2026-06-11 - Stage 8 Completed
+
+### What Happened
+
+- Added a `users` table.
+- Added a `sessions` table.
+- Added password hashing with Python standard-library PBKDF2.
+- Added `POST /api/auth/register`.
+- Added `POST /api/auth/login`.
+- Added `POST /api/auth/logout`.
+- Added `GET /api/me`.
+- Set an HttpOnly session cookie after register/login.
+- Allowed frontend requests to include credentials through CORS.
+- Added `user_id` ownership to conversations.
+- Required authentication before listing, creating, or reading conversations.
+- Blocked users from reading another user's conversation messages.
+- Added a minimal login/register UI.
+- Showed the current username after login.
+- Hid the chat UI until a user is logged in.
+- Updated `PROGRESS.md` and `PARITY_CHECK.md`.
+
+### What Was Learned
+
+- Password hashing lets the backend verify a password without storing the original password.
+- Plaintext passwords are dangerous because a copied database would expose real credentials.
+- An opaque session cookie keeps the session secret out of frontend JavaScript.
+- `/api/me` lets the frontend restore auth state after refresh.
+- Authentication answers "who are you?", while authorization answers "are you allowed to access this?"
+
+### What Was Intentionally Not Built
+
+- OAuth
+- Admin roles
+- Email verification
+- Password reset
+- Open WebUI's full auth system
+- Session expiration
+- JWT handling
+
+### Commands For Manual Verification
+
+Backend PowerShell window:
+
+```powershell
+cd C:\OpenWebui\minopenwebui
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend\requirements.txt
+$env:OPENAI_API_BASE_URL = "https://api.openai.com/v1"
+$env:OPENAI_API_KEY = "YOUR_API_KEY_HERE"
+$env:OPENAI_MODEL = "YOUR_MODEL_NAME"
+python -m uvicorn app.main:app --app-dir backend --host localhost --port 8081
+```
+
+Frontend PowerShell window:
+
+```powershell
+cd C:\OpenWebui\minopenwebui\frontend
+npm.cmd install
+npm.cmd run dev
+```
+
+Then open:
+
+```text
+http://localhost:5174
+```
+
+### Expected Output
+
+- Logged-out users see login/register controls.
+- Logged-in users see `Signed in as <username>`.
+- Chat is hidden until login succeeds.
+- Alice can create and see Alice's conversations.
+- Bob cannot see Alice's conversations.
+- Logging out returns the UI to the auth screen.
+
+### Actual Verification
+
+```text
+npm.cmd run build
+AnonymousConversationsStatus=401
+AliceUsername=alice
+AliceMe=alice
+AliceConversationCount=1
+AliceMessageCount=1
+BobUsername=bob
+BobConversationCount=0
+BobCannotReadAliceConversation=404
+CorsCredentials=true
+AliceMeAfterLogout=401
+PasswordStoredAsHash=True
+```
+
+### Suggested Commit Message
+
+```text
+Add minimal user authentication
+```
+
+## 2026-06-11 - Stage 9 Completed
+
+### What Happened
+
+- Added a `model_settings` table.
+- Stored model settings per logged-in user.
+- Stored API keys in a clearly named `api_key_local_learning_only` column.
+- Added `GET /api/settings/model`.
+- Added `POST /api/settings/model`.
+- Added `POST /api/settings/model/test`.
+- Updated normal chat to use saved settings.
+- Updated streaming chat to use saved settings.
+- Removed the need to set `OPENAI_API_BASE_URL`, `OPENAI_API_KEY`, and `OPENAI_MODEL` in PowerShell for normal use.
+- Added a frontend Settings view.
+- Added fields for API Base URL, API Key, and Model Name.
+- Added Save and Test connection buttons.
+- Kept saved API keys out of frontend responses.
+- Updated `PROGRESS.md` and `PARITY_CHECK.md`.
+
+### What Was Learned
+
+- A provider is the service that actually runs the model.
+- Model config is the set of values needed to call that provider.
+- API keys need careful handling because they can spend money or access account resources.
+- DB-stored settings are easier to reuse than PowerShell environment variables.
+- Official Open WebUI's provider/settings system is much more complete than this learning version.
+
+### What Was Intentionally Not Built
+
+- Multiple provider profiles
+- Provider-specific configuration pages
+- Model list syncing
+- Admin-level shared provider settings
+- Production-grade secret storage
+- Key encryption
+- Usage or billing display
+
+### Commands For Manual Verification
+
+Backend PowerShell window:
+
+```powershell
+cd C:\OpenWebui\minopenwebui
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend\requirements.txt
+python -m uvicorn app.main:app --app-dir backend --host localhost --port 8081
+```
+
+Frontend PowerShell window:
+
+```powershell
+cd C:\OpenWebui\minopenwebui\frontend
+npm.cmd install
+npm.cmd run dev
+```
+
+Then open:
+
+```text
+http://localhost:5174
+```
+
+### Expected Output
+
+- Log in or register.
+- Open `Settings`.
+- Save API Base URL, API Key, and Model Name.
+- Click `Test connection`.
+- See a success message when the provider responds.
+- Open `Chat`.
+- Send a message and receive a response using the saved settings.
+
+### Actual Verification
+
+```text
+npm.cmd run build
+SettingsSaved=True
+ApiKeyReturned=False
+TestStatus=ok
+TestModel=demo-model
+ChatReply=OK
+ProviderUrl=https://provider.example/v1/chat/completions
+ProviderModel=demo-model
+ProviderKey=Bearer secret-key
+BlankKeyKeepsExisting=True
+UpdatedBaseUrl=https://provider.example/v2
+UpdatedModel=updated-model
+MissingSettings=400:Model settings are missing. Open Settings and save them first.
+```
+
+### Suggested Commit Message
+
+```text
+Add minimal model settings page
+```

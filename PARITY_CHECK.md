@@ -15,14 +15,14 @@ This file compares the mini learning version with official Open WebUI. The goal 
 | Frontend framework | Svelte/SvelteKit-based UI. | SvelteKit learning frontend. | Started | Stage 2 implements only one SvelteKit home page. |
 | Backend framework | Python backend with many routes, services, and integrations. | FastAPI learning backend. | Started | Stage 1 implements only `GET /health`. |
 | Frontend/backend connection | Official frontend calls many backend APIs. | Frontend calls one health endpoint. | Started | Stage 3 connects the home page to `GET /health`. |
-| Chat UI | Rich chat interface with history, models, files, settings, and advanced interactions. | Minimal chat interface with messages, input, and send action. | Started | Stage 4 adds in-memory fake chat. |
+| Chat UI | Rich chat interface with history, models, files, settings, and advanced interactions. | Minimal chat interface with conversations, messages, input, and send action. | Started | Stage 7 adds a conversation list and persisted messages. |
 | Chat API | Production API supporting model providers, streaming, auth, and persistence. | Simple chat endpoint returning one provider-backed response. | Started | Stage 5 calls an OpenAI-compatible chat completions endpoint. |
-| Streaming | Supports streaming model responses. | Minimal streaming demo after basic chat works. | Not started | Learn server-sent events or fetch streaming carefully. |
-| Authentication | Full user/session/auth support. | Initially omitted. | Intentionally omitted | Add only as a later learning stage if needed. |
-| Persistence | Stores users, chats, settings, files, and more. | Initially no database, then simple chat persistence later. | Not started | Avoid persistence until request flow is understood. |
-| Model providers | Multiple provider integrations and configuration paths. | One simple provider path or mock provider first. | Not started | Provider abstraction comes after mock chat. |
+| Streaming | Supports streaming model responses. | Minimal streaming response path. | Started | Stage 6 adds `POST /api/chat/stream` and frontend chunk rendering. |
+| Authentication | Full user/session/auth support. | Minimal local username/password auth with an HttpOnly session cookie. | Started | Stage 8 adds register, login, logout, `/api/me`, and per-user conversation access. |
+| Persistence | Stores users, chats, settings, files, and more. | SQLite users, sessions, conversations, messages, and model settings only. | Started | Stage 9 adds local model settings storage. |
+| Model providers | Multiple provider integrations and configuration paths. | One saved OpenAI-compatible provider config per user. | Started | Stage 9 saves API base URL, API key, and model name. |
 | File upload/RAG | Advanced upload, retrieval, and document features. | Omitted for early stages. | Intentionally omitted | Can become a later optional track. |
-| Admin/settings | Extensive configuration and admin controls. | Minimal settings only. | Not started | Keep settings tied to features already built. |
+| Admin/settings | Extensive configuration and admin controls. | Minimal local model settings page. | Started | Stage 9 adds only model connection settings. |
 | Theming | Polished production UI and theme system. | Clean but simple learning UI. | Not started | Avoid spending early stages on visual complexity. |
 | Testing | Production test and quality tooling. | Small targeted checks per stage. | Not started | Tests should match the stage's risk level. |
 
@@ -139,6 +139,154 @@ Intentionally omitted in this stage:
 - Multiple provider configuration
 - Model listing
 - Conversation persistence
+
+## Stage 6 Parity Note
+
+Decision: `Implement`
+
+The official Open WebUI can stream responses through its richer chat stack, provider settings, message state, markdown rendering, cancellation behavior, and persistence. The mini version now implements only the smallest streaming path:
+
+```text
+POST /api/chat/stream
+-> POST {OPENAI_API_BASE_URL}/chat/completions with "stream": true
+-> plain text chunks to the frontend
+```
+
+The old fallback remains:
+
+```text
+POST /api/chat
+-> {"reply":"..."}
+```
+
+Intentionally omitted in this stage:
+
+- Database persistence
+- Authentication
+- Markdown rendering
+- Multiple providers
+- Stream cancellation
+- Token usage display
+
+## Stage 7 Parity Note
+
+Decision: `Implement`
+
+The official Open WebUI persists much more than conversations and messages, including users, settings, files, provider configuration, and richer chat metadata. The mini version now persists only the smallest useful chat history model:
+
+```text
+conversations
+- id
+- title
+- created_at
+
+messages
+- id
+- conversation_id
+- role
+- content
+- created_at
+```
+
+The local database file is:
+
+```text
+C:\OpenWebui\minopenwebui\backend\miniopenwebui.sqlite3
+```
+
+Intentionally omitted in this stage:
+
+- Authentication
+- Multi-user ownership
+- RAG
+- File storage
+- Full migration framework
+- Message metadata beyond role/content/time
+
+## Stage 8 Parity Note
+
+Decision: `Implement`
+
+The official Open WebUI auth system is production-oriented and supports a broader user/session model, configuration options, permissions, and deployment scenarios. The mini version now implements only the smallest local learning version:
+
+```text
+POST /api/auth/register
+POST /api/auth/login
+POST /api/auth/logout
+GET /api/me
+```
+
+Authentication uses:
+
+```text
+users
+- id
+- username
+- password_hash
+- created_at
+
+sessions
+- id
+- user_id
+- created_at
+```
+
+Conversations now belong to a user:
+
+```text
+conversations.user_id -> users.id
+```
+
+Intentionally omitted in this stage:
+
+- OAuth
+- Admin roles
+- Email verification
+- Password reset
+- JWT rotation
+- Session expiration
+- Open WebUI's full auth settings and policy system
+
+## Stage 9 Parity Note
+
+Decision: `Implement`
+
+The official Open WebUI has a much richer provider and settings system, including multiple providers, admin configuration, model discovery, permissions, and deployment-aware secret handling. The mini version now implements only one local OpenAI-compatible settings path:
+
+```text
+GET /api/settings/model
+POST /api/settings/model
+POST /api/settings/model/test
+```
+
+The saved settings are:
+
+```text
+model_settings
+- user_id
+- api_base_url
+- api_key_local_learning_only
+- model_name
+- updated_at
+```
+
+Chat now uses the saved settings instead of PowerShell environment variables:
+
+```text
+POST /api/chat
+POST /api/chat/stream
+-> saved API Base URL + saved API Key + saved Model Name
+```
+
+Intentionally omitted in this stage:
+
+- Multiple provider profiles
+- Provider-specific forms
+- Model list syncing
+- Admin-level shared settings
+- Production-grade secret storage
+- Key encryption
+- Usage limits or billing display
 
 ## Parity Review Method
 
